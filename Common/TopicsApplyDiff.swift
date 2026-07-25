@@ -1,19 +1,23 @@
 import SwiftData
 
-public func applyTopicModifications(_ modifications: [TopicModification], modelContext: ModelContext) {
+@MainActor
+public func applyTopicModifications(_ modifications: [TopicModification], modelContext: ModelContext) throws {
     var topicByCreationHandle = [TopicCreationHandle: TopicItem]()
     func getTopicItem(reference: TopicReference) -> TopicItem {
         switch reference {
-        case let .existing(topicItem):
-            topicItem
+        case let .existing(topicID):
+            modelContext.registeredModel(for: topicID)!
         case let .created(handle):
             topicByCreationHandle[handle]!
         }
     }
+    let memoryItems = try MemoryItem.fetchAll(modelContext)
+    let memoryByID = Dictionary(uniqueKeysWithValues: memoryItems.map { ($0.id, $0) })
 
     for operation in modifications {
         switch operation {
         case let .added(parent, memories, handle):
+            let memories = memories.map { memoryByID[$0]! }
             var newTopic: TopicItem
             if let parent {
                 let parentTopicItem = getTopicItem(reference: parent)
@@ -27,35 +31,39 @@ public func applyTopicModifications(_ modifications: [TopicModification], modelC
                 modelContext.insert(newTopic)
             }
             topicByCreationHandle[handle] = newTopic
-        case let .removed(topicItem):
-            modelContext.delete(topicItem)
+        case let .removed(topicID):
+            if let topicItem: TopicItem = modelContext.registeredModel(for: topicID) {
+                modelContext.delete(topicItem)
+            }
             for (handle, item) in topicByCreationHandle {
-                if item == topicItem {
+                if item.id == topicID {
                     topicByCreationHandle.removeValue(forKey: handle)
                     break
                 }
             }
         case let .associate(memories, topicRef):
             let topic = getTopicItem(reference: topicRef)
-            var existingMemories = Set(topic.memories ?? [])
-            existingMemories.formUnion(memories)
-            topic.memories = Array(existingMemories)
+            var existingMemories = Dictionary(uniqueKeysWithValues: topic.memories?.map { ($0.id, $0) } ?? [])
+            for memoryID in memories {
+                existingMemories[memoryID] = memoryByID[memoryID]
+            }
+            topic.memories = Array(existingMemories.values)
         case let .disassociate(memories, topicRef):
             let topic = getTopicItem(reference: topicRef)
-            var existingMemories = Set(topic.memories ?? [])
-            for mem in memories {
-                existingMemories.remove(mem)
+            var existingMemories = Dictionary(uniqueKeysWithValues: topic.memories?.map { ($0.id, $0) } ?? [])
+            for memoryID in memories {
+                existingMemories.removeValue(forKey: memoryID)
             }
-            topic.memories = Array(existingMemories)
+            topic.memories = Array(existingMemories.values)
         }
     }
 }
 
-func applyTopicModifications(_ modifications: [TopicModification], rootNode: Node, nodeByTopic: borrowing [TopicItem: HashParentAndChildren], nodeByCreationHandle: inout [TopicCreationHandle: Node]) {
+func applyTopicModifications(_ modifications: [TopicModification], rootNode: Node, nodeByTopicID: borrowing [PersistentIdentifier: HashParentAndChildren], nodeByCreationHandle: inout [TopicCreationHandle: Node]) {
     func getNode(reference: TopicReference) -> Node {
         switch reference {
-        case let .existing(topicItem):
-            nodeByTopic[topicItem]!.wrappedValue
+        case let .existing(topicID):
+            nodeByTopicID[topicID]!.wrappedValue
         case let .created(handle):
             nodeByCreationHandle[handle]!
         }
@@ -67,7 +75,7 @@ func applyTopicModifications(_ modifications: [TopicModification], rootNode: Nod
             var newNode: Node
             if let parent {
                 let parent = getNode(reference: parent)
-                newNode = Node(topicContainingMemories: memories.map { $0.id }, parent: parent)
+                newNode = Node(topicContainingMemories: memories, parent: parent)
                 switch parent.kind {
                 case let .topic(children):
                     parent.kind = .topic(children: children + [newNode])
@@ -79,12 +87,12 @@ func applyTopicModifications(_ modifications: [TopicModification], rootNode: Nod
                     print("empty parent")
                 }
             } else {
-                newNode = Node(topicContainingMemories: memories.map { $0.id }, parent: rootNode)
+                newNode = Node(topicContainingMemories: memories, parent: rootNode)
                 rootNode.kind = .root(children: (rootNode.children ?? []) + [newNode])
             }
             nodeByCreationHandle[handle] = newNode
-        case let .removed(topicItem):
-            let removal = nodeByTopic[topicItem]!
+        case let .removed(topicID):
+            let removal = nodeByTopicID[topicID]!
             for node in rootNode.children! {
                 if removeNodeDFS(.init(wrappedValue: node), removing: removal) {
                     break
@@ -94,9 +102,9 @@ func applyTopicModifications(_ modifications: [TopicModification], rootNode: Nod
             let node = getNode(reference: topic)
             switch node.kind {
             case let .topic(children):
-                node.kind = .topic(children: children + memories.map { Node(kind: .memory(id: $0.id), parent: node) })
+                node.kind = .topic(children: children + memories.map { Node(kind: .memory(id: $0), parent: node) })
             case let .root(children):
-                node.kind = .root(children: children + memories.map { Node(kind: .memory(id: $0.id), parent: node) })
+                node.kind = .root(children: children + memories.map { Node(kind: .memory(id: $0), parent: node) })
             case .memory:
                 print("associate with memory node")
             case .empty:
@@ -106,11 +114,11 @@ func applyTopicModifications(_ modifications: [TopicModification], rootNode: Nod
             let node = getNode(reference: topic)
             switch node.kind {
             case let .topic(children):
-                let memoryChildren = Set(children.compactMap { $0.memoryID }).subtracting(memories.map { $0.id })
-                node.kind = .topic(children: children.filter({ $0.memoryID == nil }) + memoryChildren.map { Node(kind: .memory(id: $0), parent: node) })
+                let memoryChildren = Set(children.compactMap { $0.memoryID }).subtracting(memories)
+                node.kind = .topic(children: children.filter { $0.memoryID == nil } + memoryChildren.map { Node(kind: .memory(id: $0), parent: node) })
             case let .root(children):
-                let memoryChildren = Set(children.compactMap { $0.memoryID }).subtracting(memories.map { $0.id })
-                node.kind = .root(children: children.filter({ $0.memoryID == nil }) + memoryChildren.map { Node(kind: .memory(id: $0), parent: node) })
+                let memoryChildren = Set(children.compactMap { $0.memoryID }).subtracting(memories)
+                node.kind = .root(children: children.filter { $0.memoryID == nil } + memoryChildren.map { Node(kind: .memory(id: $0), parent: node) })
             case .memory:
                 print("disassociate from memory node")
             case .empty:

@@ -9,12 +9,12 @@ public class TopicItem {
     public var modification = Date.distantFuture
     public var isUserDefined = false
     public var parent: TopicItem?
-
+    
     @Relationship(deleteRule: .cascade, inverse: \TopicItem.parent)
     public var children: [TopicItem]?
-
+    
     public init<M: Sequence>(name: String? = nil, isUserDefined: Bool = false, memories: M, parent: TopicItem? = nil)
-        where M.Element == MemoryItem {
+    where M.Element == MemoryItem {
         self.name = name
         self.isUserDefined = isUserDefined
         self.memories = Array(memories)
@@ -22,4 +22,5 @@ public class TopicItem {
         modification = .now
         self.parent = parent
     }
+    
 }
