@@ -14,7 +14,7 @@ struct TopicTests {
         // Level 2 nesting
         (
             [[1.0], [1.1], [0.9], [100], [100.1], [99.9], [100.3], [100.5], [100.7], [100.9], [101], [101.1]],
-            [Node(id: 100, data: [0]), Node(id: 101, data: [3], children: [
+            [Node(id: 100, data: [0]), Node(id: 101, data: [5, 8, 11], children: [
                 Node(id: 102, data: [5]),
                 Node(id: 103, data: [8]),
                 Node(id: 104, data: [11]),

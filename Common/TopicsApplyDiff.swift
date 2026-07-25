@@ -59,7 +59,7 @@ public func applyTopicModifications(_ modifications: [TopicModification], modelC
     }
 }
 
-func applyTopicModifications(_ modifications: [TopicModification], rootNode: Node, nodeByTopicID: borrowing [PersistentIdentifier: HashParentAndChildren], nodeByCreationHandle: inout [TopicCreationHandle: Node]) {
+func applyTopicModifications(_ modifications: [TopicModification], rootNode: Node, nodeByTopicID: borrowing [PersistentIdentifier: HashAddress], nodeByCreationHandle: inout [TopicCreationHandle: Node]) {
     func getNode(reference: TopicReference) -> Node {
         switch reference {
         case let .existing(topicID):
@@ -128,9 +128,9 @@ func applyTopicModifications(_ modifications: [TopicModification], rootNode: Nod
     }
 }
 
-func removeNodeDFS(_ from: HashParentAndChildren, removing: HashParentAndChildren) -> Bool {
+func removeNodeDFS<W : Wrapping>(_ from: W, removing: W) -> Bool {
     var children = from.wrappedValue.children ?? []
-    let removeAt = children.enumerated().firstIndex(where: { HashParentAndChildren(wrappedValue: $1) == removing })
+    let removeAt = children.enumerated().firstIndex(where: { W.init(wrappedValue: $1) == removing })
     if let removeAt {
         children.remove(at: removeAt.base)
         from.wrappedValue.kind = .topic(children: children)

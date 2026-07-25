@@ -15,7 +15,6 @@ public func getTopicModifications<M: Sequence, T: Sequence>(
     minClusterSize: Int,
     minMatchingSimilarityToExisitng: Float = 0.5
 ) -> [TopicModification] where M.Element == MemoryItem, T.Element == TopicItem {
-    let memoryByID = Dictionary(uniqueKeysWithValues: memories.map { ($0.id, $0) })
     let memoryEmbeddingItems = memories.compactMap { memory in
         if let embedding = memory.embedding {
             return MemoryEmbeddingItem(memoryID: memory.id, embedding: embedding)
@@ -47,7 +46,7 @@ public func getTopicModifications<M: Sequence, T: Sequence>(
     }
 
     var targetLeaves = [Node]()
-    var existingTopicIDByNode = [HashParentAndChildren: PersistentIdentifier]()
+    var existingTopicIDByNode = [HashAddress: PersistentIdentifier]()
     let targetRootTopics = getRootTopics(memoryEmbeddingItems, leaves: &targetLeaves)
     let existingRootTopics = existing.filter { $0.parent == nil }.map { Node(topic: $0, parent: nil, association: &existingTopicIDByNode) }
     // add a fake root node to both
@@ -75,12 +74,13 @@ public func getTopicModifications<M: Sequence, T: Sequence>(
 }
 
 /// Depth based, recursively walks up each level, choosing the best match
-func getTopicModificationsBottomUp(existing: [Node], existingRoot: borrowing Node, target: [Node], minSimiarity: Float, topicIDByNode: borrowing [HashParentAndChildren: PersistentIdentifier], nodeByCreationHandle: inout [TopicCreationHandle: Node]) -> [TopicModification] {
-    var unresolvedTargetNodes = Set(target.map(HashParentAndChildren.init))
-    var unresolvedExistingNodes = Set(existing.map(HashParentAndChildren.init))
+func getTopicModificationsBottomUp(existing: [Node], existingRoot: borrowing Node, target: [Node], minSimiarity: Float, topicIDByNode: borrowing[HashAddress: PersistentIdentifier], nodeByCreationHandle: inout [TopicCreationHandle: Node]) -> [TopicModification] {
+    var unresolvedTargetNodes = Set(target.map(HashAddress.init))
+    var unresolvedExistingNodes = Set(existing.map(HashAddress.init))
 
     var results = [TopicModification]()
-    for (target, match) in getBestMatchNoHierarchy(of: target, existing: existing) where match.score >= minSimiarity {
+    let matches: [HashAddress: MatchResult<HashAddress>] = getBestMatchNoHierarchy(of: target, existing: existing)
+    for (target, match) in matches where match.score >= minSimiarity {
         unresolvedTargetNodes.remove(target)
         unresolvedExistingNodes.remove(match.existing)
 
@@ -126,12 +126,13 @@ func getTopicModificationsBottomUp(existing: [Node], existingRoot: borrowing Nod
     return results
 }
 
-func getTopicModificationsBottomUp(of target: Node, levitating: [Node], existingRoot: Node, minSimilarity: Float, topicIDByNode: borrowing [HashParentAndChildren: PersistentIdentifier], nodeByCreationHandle: inout [TopicCreationHandle: Node]) -> [TopicModification] {
+func getTopicModificationsBottomUp(of target: Node, levitating: [Node], existingRoot: Node, minSimilarity: Float, topicIDByNode: borrowing[HashAddress: PersistentIdentifier], nodeByCreationHandle: inout [TopicCreationHandle: Node]) -> [TopicModification] {
     let existing = Set(levitating.flatMap { $0.parent!.children?.filter { $0.children != nil } ?? [] }.map(HashAddress.init)).map { $0.wrappedValue }
     var unresolvedTarget = true
 
     var results = [TopicModification]()
-    for (target, match) in getBestMatchNoHierarchy(of: [target], existing: existing) where match.score >= minSimilarity {
+    let matches: [HashAddress: MatchResult<HashAddress>] = getBestMatchNoHierarchy(of: [target], existing: existing)
+    for (target, match) in matches where match.score >= minSimilarity {
         unresolvedTarget = false
 
         if match.score >= 1 {
@@ -192,11 +193,12 @@ func addTopic(topic: Node, parent: TopicReference?, nodeByCreationHandle: inout 
 /// [existing] is not compared, only its children.
 /// Only partiality of operations (add, associate, disassociation) are available.
 /// It is treated as known information that [existing] is guaranteed to be the parent node of [targets] in the resulting tree.
-func getTopicModificationsTopDown(existing: Node, targets: [Node], minSimilarity: Float, topicIDByNode: borrowing [HashParentAndChildren: PersistentIdentifier]) -> [TopicModification] {
+func getTopicModificationsTopDown(existing: Node, targets: [Node], minSimilarity: Float, topicIDByNode: borrowing[HashAddress: PersistentIdentifier]) -> [TopicModification] {
     var results = [TopicModification]()
-    var unresolvedTargets = Set(targets.map(HashParentAndChildren.init))
+    var unresolvedTargets = Set(targets.map(HashAddress.init))
 
-    for (target, match) in getBestMatchNoHierarchy(of: targets, existing: existing.children ?? []) where match.score >= minSimilarity {
+    let matches: [HashAddress: MatchResult<HashAddress>] = getBestMatchNoHierarchy(of: targets, existing: existing.children ?? [])
+    for (target, match) in matches where match.score >= minSimilarity {
         unresolvedTargets.remove(target)
         if match.score >= 1 {
             continue
@@ -239,7 +241,7 @@ func getTopicModificationsTopDown(existing: Node, targets: [Node], minSimilarity
     return results
 }
 
-func getAssociationModifications(from match: MatchResult, target: Node, topicIDByNode: borrowing [HashParentAndChildren: PersistentIdentifier]) -> [TopicModification] {
+func getAssociationModifications<W: Wrapping>(from match: MatchResult<W>, target: Node, topicIDByNode: borrowing[W: PersistentIdentifier]) -> [TopicModification] {
     var results = [TopicModification]()
 
     let targetChildren = Set(target.children?.map(HashChildren.init) ?? [])
@@ -247,28 +249,47 @@ func getAssociationModifications(from match: MatchResult, target: Node, topicIDB
     let intersection = targetChildren.intersection(existingChilren)
 
     let surging = targetChildren.subtracting(intersection).compactMap { $0.wrappedValue.memoryID }
-    if !surging.isEmpty, let topic = topicIDByNode[match.existing] {
-        results.append(.associate(memories: Set(surging), topic: .existing(topic)))
+    if !surging.isEmpty {
+        var existing = match.existing
+        while true {
+            if let topic = topicIDByNode[existing] {
+                results.append(.associate(memories: Set(surging), topic: .existing(topic)))
+            }
+            if let parent = existing.wrappedValue.parent {
+                existing = W(wrappedValue: parent)
+            } else {
+                break
+            }
+        }
     }
 
     let sinking = existingChilren.subtracting(intersection).compactMap { $0.wrappedValue.memoryID }
-    if !sinking.isEmpty, let topic = topicIDByNode[match.existing] {
-        results.append(.disassociate(memories: Set(surging), topic: .existing(topic)))
+    if !sinking.isEmpty {
+        var existing = match.existing
+        while true {
+            if let topic = topicIDByNode[match.existing] {
+                results.append(.disassociate(memories: Set(surging), topic: .existing(topic)))
+            }
+            if let parent = existing.wrappedValue.parent {
+                existing = W.init(wrappedValue: parent)
+            } else {
+                break
+            }
+        }
     }
 
     return results
 }
 
-func getBestMatchNoHierarchy(of target: [Node], existing: [Node]) -> [HashParentAndChildren: MatchResult] {
-    var result = [HashParentAndChildren: MatchResult]()
+func getBestMatchNoHierarchy<W: Wrapping>(of target: [Node], existing: [Node]) -> [W: MatchResult<W>] {
+    var result = [W: MatchResult<W>]()
     for target in target {
         for existing in existing {
             if case let .topic(targetChildren) = target.kind,
-               case let .topic(existingChildren) = existing.kind
-            {
+               case let .topic(existingChildren) = existing.kind {
                 let score = Float(Set(targetChildren.map(HashChildren.init)).intersection(existingChildren.map(HashChildren.init)).count * 2) / Float(targetChildren.count + existingChildren.count)
                 if (result[.init(wrappedValue: target)]?.score ?? 0) < score {
-                    let group = MatchResult(existing: .init(wrappedValue: existing), score: score)
+                    let group = MatchResult(existing: W(wrappedValue: existing), score: score)
                     result[.init(wrappedValue: target)] = group
                 }
             } else if case .root = target.kind, case .root = existing.kind {
@@ -409,6 +430,7 @@ extension Node {
 
 protocol Wrapping: Hashable {
     init(wrappedValue: Node)
+    var wrappedValue: Node { get }
 }
 
 struct HashParentAndChildren: Wrapping {
@@ -500,7 +522,7 @@ public nonisolated struct MemoryEmbeddingItem: CKFloatArrayCovertible, Sendable 
     }
 }
 
-struct MatchResult: Hashable {
-    let existing: HashParentAndChildren
+struct MatchResult<W: Wrapping>: Hashable {
+    let existing: W
     let score: Float
 }
