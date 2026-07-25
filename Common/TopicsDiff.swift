@@ -81,7 +81,7 @@ public func getTopicModifications<M: Sequence, T: Sequence>(
 }
 
 /// Depth based, recursively walks up each level, choosing the best match
-func getTopicModificationsBottomUp(existing: [Node], existingRoot: borrowing Node, target: [Node], minSimiarity: Float, topicIDByNode: borrowing[HashAddress: PersistentIdentifier], nodeByCreationHandle: inout [TopicCreationHandle: Node]) -> [TopicModification] {
+func getTopicModificationsBottomUp(existing: [Node], existingRoot: borrowing Node, target: [Node], minSimiarity: Float, topicIDByNode: borrowing [HashAddress: PersistentIdentifier], nodeByCreationHandle: inout [TopicCreationHandle: Node]) -> [TopicModification] {
     var unresolvedTargetNodes = Set(target.map(HashAddress.init))
     var unresolvedExistingNodes = Set(existing.map(HashAddress.init))
 
@@ -133,7 +133,7 @@ func getTopicModificationsBottomUp(existing: [Node], existingRoot: borrowing Nod
     return results
 }
 
-func getTopicModificationsBottomUp(of target: Node, levitating: [Node], existingRoot: Node, minSimilarity: Float, topicIDByNode: borrowing[HashAddress: PersistentIdentifier], nodeByCreationHandle: inout [TopicCreationHandle: Node]) -> [TopicModification] {
+func getTopicModificationsBottomUp(of target: Node, levitating: [Node], existingRoot: Node, minSimilarity: Float, topicIDByNode: borrowing [HashAddress: PersistentIdentifier], nodeByCreationHandle: inout [TopicCreationHandle: Node]) -> [TopicModification] {
     let existing = Set(levitating.flatMap { $0.parent!.children?.filter { $0.children != nil } ?? [] }.map(HashAddress.init)).map { $0.wrappedValue }
     var unresolvedTarget = true
 
@@ -200,7 +200,7 @@ func addTopic(topic: Node, parent: TopicReference?, nodeByCreationHandle: inout 
 /// [existing] is not compared, only its children.
 /// Only partiality of operations (add, associate, disassociation) are available.
 /// It is treated as known information that [existing] is guaranteed to be the parent node of [targets] in the resulting tree.
-func getTopicModificationsTopDown(existing: Node, targets: [Node], minSimilarity: Float, topicIDByNode: borrowing[HashAddress: PersistentIdentifier]) -> [TopicModification] {
+func getTopicModificationsTopDown(existing: Node, targets: [Node], minSimilarity: Float, topicIDByNode: borrowing [HashAddress: PersistentIdentifier]) -> [TopicModification] {
     var results = [TopicModification]()
     var unresolvedTargets = Set(targets.map(HashAddress.init))
 
@@ -248,7 +248,7 @@ func getTopicModificationsTopDown(existing: Node, targets: [Node], minSimilarity
     return results
 }
 
-func getAssociationModifications<W: Wrapping>(from match: MatchResult<W>, target: Node, topicIDByNode: borrowing[W: PersistentIdentifier]) -> [TopicModification] {
+func getAssociationModifications<W: Wrapping>(from match: MatchResult<W>, target: Node, topicIDByNode: borrowing [W: PersistentIdentifier]) -> [TopicModification] {
     var results = [TopicModification]()
 
     let targetChildren = Set(target.children?.map(HashChildren.init) ?? [])
@@ -293,7 +293,8 @@ func getBestMatchNoHierarchy<W: Wrapping>(of target: [Node], existing: [Node]) -
     for target in target {
         for existing in existing {
             if case let .topic(targetChildren) = target.kind,
-               case let .topic(existingChildren) = existing.kind {
+               case let .topic(existingChildren) = existing.kind
+            {
                 let score = Float(Set(targetChildren.map(HashChildren.init)).intersection(existingChildren.map(HashChildren.init)).count * 2) / Float(targetChildren.count + existingChildren.count)
                 if (result[.init(wrappedValue: target)]?.score ?? 0) < score {
                     let group = MatchResult(existing: W(wrappedValue: existing), score: score)
@@ -322,7 +323,7 @@ public enum TopicReference: Hashable, Sendable {
 public struct TopicCreationHandle: Hashable, Sendable {
     let uuid: UUID
 
-    init() {
+    public init() {
         uuid = UUID()
     }
 }
@@ -533,4 +534,10 @@ public nonisolated struct MemoryEmbeddingItem: CKFloatArrayCovertible, Sendable 
 struct MatchResult<W: Wrapping>: Hashable {
     let existing: W
     let score: Float
+}
+
+public extension String {
+    init(emojisByTopicCreationHandle handle: TopicCreationHandle) {
+        self.init(emojisByUUID: handle.uuid)
+    }
 }

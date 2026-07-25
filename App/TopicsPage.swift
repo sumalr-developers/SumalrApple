@@ -6,8 +6,9 @@ import Foundation
 import Logging
 import SwiftData
 import SwiftUI
+internal import Engine
 
-fileprivate enum ViewMode: Int {
+private enum ViewMode: Int {
     case groupList = 0
     case folders = 1
     case list = 2
@@ -23,6 +24,8 @@ struct TopicsPage: View {
 
     @State var indexing = true
     @State var takingTime = false
+    @State var pendingModifications: [TopicModification]? = nil
+    @State var isReviewPendingModifications = false
 
     var body: some View {
         Group {
@@ -97,8 +100,7 @@ struct TopicsPage: View {
                     }
                 }
 
-                let modifications = await getTopicModifications(memories, existing: topics.filter { !$0.isUserDefined }, minSamples: 1, minClusterSize: 2)
-                try applyTopicModifications(modifications, modelContext: modelContext)
+                pendingModifications = await getTopicModifications(memories, existing: topics.filter { !$0.isUserDefined }, minSamples: 1, minClusterSize: 2)
                 try modelContext.save()
             }
             if case let .failure(error) = result {
@@ -108,37 +110,131 @@ struct TopicsPage: View {
         }
     }
 
+    var banners: some View {
+        Group {
+            if indexing && takingTime {
+                Text("Indexing your memories, during which this list may be outdated...")
+                    .listRowSeparator(.hidden)
+                    .listRowInsets(.bottom, 4)
+                    .padding()
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(RoundedRectangle(cornerRadius: 12).foregroundStyle(.background.secondary))
+            }
+
+            if let pendingModifications {
+                VStack(alignment: .leading, spacing: 12) {
+                    HStack {
+                        Text("Updates")
+                            .fontWeight(.bold)
+                        Spacer()
+                        Button {
+                            self.pendingModifications = nil
+                        } label: {
+                            Image(systemName: "xmark")
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityHint("Dismiss")
+                    }
+                    Text("Please review the following \(pendingModifications.count) changes on your topic collection")
+                    if pendingModifications.count == 1 {
+                        TopicModificationView(modification: pendingModifications[0])
+                        Button("Approve") {
+                            _ = errorHandler.runCatching {
+                                try applyTopicModifications(pendingModifications, modelContext: modelContext)
+                                self.pendingModifications = nil
+                            }
+                        }
+                        .buttonStyle(.borderedProminent)
+                    } else {
+                        HFlow {
+                            Button("Review") {
+                                isReviewPendingModifications = true
+                            }
+                            .buttonStyle(.borderedProminent)
+                            
+                            Button("Approve all") {
+                                _ = errorHandler.runCatching {
+                                    try applyTopicModifications(pendingModifications, modelContext: modelContext)
+                                    self.pendingModifications = nil
+                                }
+                            }
+                            .buttonStyle(.plain)
+                            .foregroundStyle(.secondary)
+                        }
+                    }
+                }
+                .listRowSeparator(.hidden)
+                .listRowInsets(.bottom, 4)
+                .padding()
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(RoundedRectangle(cornerRadius: 12).foregroundStyle(.background.secondary))
+                .sheet(isPresented: $isReviewPendingModifications) {
+                    NavigationStack {
+                        List {
+                            ForEach(pendingModifications) { operation in
+                                TopicModificationView(modification: operation)
+                            }
+                        }
+                        .frame(minHeight: 24, idealHeight: CGFloat(pendingModifications.count) * 24)
+                        .listStyle(.plain)
+                        .navigationTitle("Change list")
+                        .toolbar {
+                            ToolbarItem(placement: .confirmationAction) {
+                                Button("Approve all", systemImage: "checkmark") {
+                                    isReviewPendingModifications = false
+                                    _ = errorHandler.runCatching {
+                                        try applyTopicModifications(pendingModifications, modelContext: modelContext)
+                                        self.pendingModifications = nil
+                                    }
+                                }
+                            }
+                            
+                            ToolbarItem(placement: .cancellationAction) {
+                                Button(role: .close) {
+                                    isReviewPendingModifications = false
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     var groupList: some View {
-        TopicsPageGroupListView(topics: topics, isIndexing: indexing && takingTime)
+        List {
+            banners
+            TopicsPageGroupListView(topics: topics)
+        }
+        .scrollDismissesKeyboard(.immediately)
     }
 
     var folders: some View {
-        TopicsPageFolderView(topics: topics, isIndexing: indexing && takingTime)
+        List {
+            banners
+            TopicsPageFolderView(topics: topics)
+        }
+        .listStyle(.plain)
     }
 
     var list: some View {
-        TopicsPageListView(memories: memories, isIndexing: indexing && takingTime)
+        TopicsPageListView(memories: memories) {
+            banners
+        }
     }
 }
 
 struct TopicsPageGroupListView: View {
     let topics: [TopicItem]
-    let isIndexing: Bool
 
     var body: some View {
-        List {
-            if isIndexing {
-                IndexingBanner()
-            }
-            ForEach(topics) { topic in
-                Section {
-                    TopicView(topic: topic).listItems
-                } header: {
-                    TopicNameInput(topic: topic)
-                }
+        ForEach(topics) { topic in
+            Section {
+                TopicView(topic: topic).listItems
+            } header: {
+                TopicNameInput(topic: topic)
             }
         }
-        .scrollDismissesKeyboard(.immediately)
     }
 }
 
@@ -146,36 +242,19 @@ struct TopicsPageFolderView: View {
     @Environment(\.modelContext) var modelContext
 
     let topics: [TopicItem]
-    let isIndexing: Bool
 
     var body: some View {
-        List {
-            if isIndexing {
-                IndexingBanner()
-            }
-
-            Section("User-defined") {
-                ForEach(topics.filter { $0.isUserDefined }) { topic in
-                    folderFor(topic: topic)
-                }
-            }
-
-            Section("Automatic") {
-                OutlineGroup(topics.filter { !$0.isUserDefined && $0.parent == nil }, children: \.children) { childTopic in
-                    folderFor(topic: childTopic)
-                }
+        Section("User-defined") {
+            ForEach(topics.filter { $0.isUserDefined }) { topic in
+                folderFor(topic: topic)
             }
         }
-        .listStyle(.plain)
-        #if DEBUG
-            .toolbar {
-                Button("Clear", systemImage: "trash") {
-                    for topic in topics where !topic.isUserDefined {
-                        modelContext.delete(topic)
-                    }
-                }
+
+        Section("Automatic") {
+            OutlineGroup(topics.filter { !$0.isUserDefined && $0.parent == nil }, children: \.children) { childTopic in
+                folderFor(topic: childTopic)
             }
-        #endif
+        }
     }
 
     func folderFor(topic: TopicItem) -> some View {
@@ -193,20 +272,18 @@ struct TopicsPageFolderView: View {
     }
 }
 
-struct TopicsPageListView: View {
+struct TopicsPageListView<Banners: View>: View {
     @Environment(\.modelContext) var modelContext
     @Environment(\.errorHandler) var errorHandler
 
     @State var editMode = false
 
     let memories: [MemoryItem]
-    let isIndexing: Bool
+    @ViewBuilder let banners: () -> Banners
 
     var body: some View {
         List {
-            if isIndexing {
-                IndexingBanner()
-            }
+            banners()
             ForEach(memories) { memory in
                 #if os(macOS)
                     let spacing: CGFloat = 4
@@ -369,18 +446,7 @@ struct TopicsPageListView: View {
     }
 }
 
-fileprivate struct IndexingBanner: View {
-    var body: some View {
-        Text("Indexing your memories, during which this list may be outdated...")
-            .listRowSeparator(.hidden)
-            .listRowInsets(.bottom, 4)
-            .padding()
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(RoundedRectangle(cornerRadius: 12).foregroundStyle(.background.secondary))
-    }
-}
-
-fileprivate func generateEmbeddings(_ memoryItems: [MemoryItem], client: RlamusClient, modelName: String? = nil) async throws -> (String, [MemoryEmbeddingItem]) {
+private func generateEmbeddings(_ memoryItems: [MemoryItem], client: RlamusClient, modelName: String? = nil) async throws -> (String, [MemoryEmbeddingItem]) {
     let response = try await client.getEmbeddings(queries: memoryItems.compactMap { $0.summary })
     if let modelName, response.modelName != modelName {
         throw AssertModelNameError(expected: modelName, actual: response.modelName)

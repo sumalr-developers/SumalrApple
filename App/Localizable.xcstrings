@@ -4,13 +4,32 @@
     "" : {
 
     },
+    "%@ and %lld more" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ and %2$lld more"
+          }
+        }
+      }
+    },
     "Account" : {
 
     },
     "Add" : {
 
     },
+    "Approve" : {
+
+    },
+    "Approve all" : {
+
+    },
     "Automatic" : {
+
+    },
+    "Change list" : {
 
     },
     "Close" : {
@@ -40,6 +59,9 @@
     "Discard the current summary and try again?" : {
 
     },
+    "Dismiss" : {
+
+    },
     "Done" : {
 
     },
@@ -64,6 +86,9 @@
     "Invalid address" : {
 
     },
+    "Invalid topic reference, please reject" : {
+
+    },
     "Item not found" : {
 
     },
@@ -76,10 +101,16 @@
     "Memory" : {
 
     },
+    "Memory list" : {
+
+    },
     "New from URL" : {
 
     },
     "No Results" : {
+
+    },
+    "nothing" : {
 
     },
     "Open a memory" : {
@@ -90,6 +121,28 @@
     },
     "Open memory" : {
 
+    },
+    "Please review the following %lld changes on your topic collection" : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Please review the following %lld change on your topic collection"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "new",
+                  "value" : "Please review the following %lld changes on your topic collection"
+                }
+              }
+            }
+          }
+        }
+      }
     },
     "RECENT_TASK_DONE" : {
       "extractionState" : "manual",
@@ -109,6 +162,9 @@
 
     },
     "Retry" : {
+
+    },
+    "Review" : {
 
     },
     "Specified memory couldn't be found" : {
@@ -161,10 +217,19 @@
         }
       }
     },
+    "unnamed memory" : {
+
+    },
     "Unnamed memory" : {
 
     },
+    "unnamed topic" : {
+
+    },
     "Unnamed topic" : {
+
+    },
+    "Updates" : {
 
     },
     "URL" : {
