@@ -97,7 +97,7 @@ struct TopicsPage: View {
                     }
                 }
 
-                let modifications = getTopicModifications(memories, existing: topics.filter { !$0.isUserDefined }, minSamples: 1, minClusterSize: 2)
+                let modifications = await getTopicModifications(memories, existing: topics.filter { !$0.isUserDefined }, minSamples: 1, minClusterSize: 2)
                 try applyTopicModifications(modifications, modelContext: modelContext)
                 try modelContext.save()
             }

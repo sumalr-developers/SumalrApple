@@ -27,7 +27,7 @@ struct TopicTests {
         ),
     ])
     @MainActor
-    func mergeTopics(embeddings: [[Float]], hierarchy: [Node], expected: [Node]) throws {
+    func mergeTopics(embeddings: [[Float]], hierarchy: [Node], expected: [Node]) async throws {
         let models = try ModelContainer(for: MemoryItem.self, TopicItem.self, configurations: .init(isStoredInMemoryOnly: true, cloudKitDatabase: .none))
         let memories = embeddings.enumerated().map { offset, fa in
             let r = MemoryItem(url: "uri://\(offset)", taskID: UUID())
@@ -44,7 +44,7 @@ struct TopicTests {
         try models.mainContext.save()
         
         let memOffsetById = Dictionary(uniqueKeysWithValues: memories.enumerated().map { offset, mem in (mem.id, offset) })
-        let op = getTopicModifications(memories, existing: topics.values, minSamples: 2, minClusterSize: 2)
+        let op = await getTopicModifications(memories, existing: topics.values, minSamples: 2, minClusterSize: 2)
         try applyTopicModifications(op, modelContext: models.mainContext)
         
         func matchNode(topic: TopicItem, matching: Node) {

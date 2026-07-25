@@ -14,7 +14,7 @@ public func getTopicModifications<M: Sequence, T: Sequence>(
     minSamples: Int,
     minClusterSize: Int,
     minMatchingSimilarityToExisitng: Float = 0.5
-) -> [TopicModification] where M.Element == MemoryItem, T.Element == TopicItem {
+) async -> [TopicModification] where M.Element == MemoryItem, T.Element == TopicItem {
     let memoryEmbeddingItems = memories.compactMap { memory in
         if let embedding = memory.embedding {
             return MemoryEmbeddingItem(memoryID: memory.id, embedding: embedding)
@@ -22,13 +22,17 @@ public func getTopicModifications<M: Sequence, T: Sequence>(
             return nil
         }
     }
-    func getRootTopics(_ items: [MemoryEmbeddingItem], parent: Node? = nil, leaves: inout [Node]) -> [Node] {
-        let clusters = CKHDBSCAN(items, minSamples: UInt32(minSamples), minClusterSize: UInt32(minClusterSize))
-            .clusters
-        let topics: [Node] = if !clusters.isEmpty && !clusters.allSatisfy({ $0.isNoise }) {
-            clusters.map { cluster in
+    func getRootTopics(_ items: [MemoryEmbeddingItem], parent: Node? = nil, leaves: inout [Node]) async -> [Node] {
+        let clusters = await Task.detached {
+            CKHDBSCAN(items, minSamples: UInt32(minSamples), minClusterSize: UInt32(minClusterSize))
+                .clusters
+        }.value
+        var topics = [Node]()
+        if !clusters.isEmpty && !clusters.allSatisfy({ $0.isNoise }) {
+            topics.reserveCapacity(clusters.count)
+            for cluster in clusters {
                 let node = Node(kind: .empty, parent: parent)
-                let children = getRootTopics(cluster.items, parent: node, leaves: &leaves)
+                let children = await getRootTopics(cluster.items, parent: node, leaves: &leaves)
                 if children.allSatisfy({
                     if case .memory = $0.kind {
                         true
@@ -39,15 +43,15 @@ public func getTopicModifications<M: Sequence, T: Sequence>(
                     leaves.append(node)
                 }
                 node.kind = .topic(children: children)
-                return node
+                topics.append(node)
             }
-        } else { [] }
+        }
         return topics + items.map { Node(kind: .memory(id: $0.memoryID), parent: parent) }
     }
 
     var targetLeaves = [Node]()
     var existingTopicIDByNode = [HashAddress: PersistentIdentifier]()
-    let targetRootTopics = getRootTopics(memoryEmbeddingItems, leaves: &targetLeaves)
+    let targetRootTopics = await getRootTopics(memoryEmbeddingItems, leaves: &targetLeaves)
     let existingRootTopics = existing.filter { $0.parent == nil }.map { Node(topic: $0, parent: nil, association: &existingTopicIDByNode) }
     // add a fake root node to both
     let targetRootNode = Node(kind: .root(children: targetRootTopics), parent: nil)
@@ -69,8 +73,11 @@ public func getTopicModifications<M: Sequence, T: Sequence>(
         }
     }
 
-    var creationHandles = [TopicCreationHandle: Node]()
-    return getTopicModificationsBottomUp(existing: existingRootNode.leaves, existingRoot: existingRootNode, target: targetLeaves, minSimiarity: minMatchingSimilarityToExisitng, topicIDByNode: existingTopicIDByNode, nodeByCreationHandle: &creationHandles)
+    let task = Task.detached {
+        var creationHandles = [TopicCreationHandle: Node]()
+        return getTopicModificationsBottomUp(existing: existingRootNode.leaves, existingRoot: existingRootNode, target: targetLeaves, minSimiarity: minMatchingSimilarityToExisitng, topicIDByNode: existingTopicIDByNode, nodeByCreationHandle: &creationHandles)
+    }
+    return await task.value
 }
 
 /// Depth based, recursively walks up each level, choosing the best match
@@ -271,7 +278,7 @@ func getAssociationModifications<W: Wrapping>(from match: MatchResult<W>, target
                 results.append(.disassociate(memories: Set(surging), topic: .existing(topic)))
             }
             if let parent = existing.wrappedValue.parent {
-                existing = W.init(wrappedValue: parent)
+                existing = W(wrappedValue: parent)
             } else {
                 break
             }
@@ -300,19 +307,19 @@ func getBestMatchNoHierarchy<W: Wrapping>(of target: [Node], existing: [Node]) -
     return result
 }
 
-public enum TopicModification: Hashable {
+public enum TopicModification: Hashable, Sendable {
     case added(parent: TopicReference?, memories: Set<PersistentIdentifier>, handle: TopicCreationHandle)
     case removed(PersistentIdentifier)
     case associate(memories: Set<PersistentIdentifier>, topic: TopicReference)
     case disassociate(memories: Set<PersistentIdentifier>, topic: TopicReference)
 }
 
-public enum TopicReference: Hashable {
+public enum TopicReference: Hashable, Sendable {
     case existing(PersistentIdentifier)
     case created(TopicCreationHandle)
 }
 
-public struct TopicCreationHandle: Hashable {
+public struct TopicCreationHandle: Hashable, Sendable {
     let uuid: UUID
 
     init() {
@@ -320,7 +327,8 @@ public struct TopicCreationHandle: Hashable {
     }
 }
 
-class Node {
+/// Do not parallelize mutation
+final class Node: @unchecked Sendable {
     var kind: NodeKind
     var parent: Node?
 
