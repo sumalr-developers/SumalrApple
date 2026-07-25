@@ -275,7 +275,7 @@ func getAssociationModifications<W: Wrapping>(from match: MatchResult<W>, target
         var existing = match.existing
         while true {
             if let topic = topicIDByNode[match.existing] {
-                results.append(.disassociate(memories: Set(surging), topic: .existing(topic)))
+                results.append(.disassociate(memories: Set(sinking), topic: .existing(topic)))
             }
             if let parent = existing.wrappedValue.parent {
                 existing = W(wrappedValue: parent)
