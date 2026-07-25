@@ -1,0 +1,7 @@
+{
+  "backgroundIndexing": true,
+  "cancelTextDocumentRequestsOnEditAndClose": true,
+  "reportSyntacticHighlightInSemanticTokens": true,
+  "swiftPublishDiagnosticsDebounceDuration": 1,
+  "sourcekitdRequestTimeout": 10
+}
