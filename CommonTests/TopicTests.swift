@@ -25,6 +25,20 @@ struct TopicTests {
                 Node(id: 104, data: [9, 10, 11]),
             ])]
         ),
+        // No changes
+        (
+            [[1.0], [1.1], [0.9], [100], [100.1], [99.9], [100.3], [100.5], [100.7], [100.9], [101], [101.1]],
+            [Node(id: 100, data: [0, 1, 2]), Node(id: 101, data: [3, 4, 5, 6, 7, 8, 9, 10, 11], children: [
+                Node(id: 102, data: [3, 4, 5]),
+                Node(id: 103, data: [6, 7, 8]),
+                Node(id: 104, data: [9, 10, 11]),
+            ])],
+            [Node(id: 100, data: [0, 1, 2]), Node(id: 101, data: [3, 4, 5, 6, 7, 8, 9, 10, 11], children: [
+                Node(id: 102, data: [3, 4, 5]),
+                Node(id: 103, data: [6, 7, 8]),
+                Node(id: 104, data: [9, 10, 11]),
+            ])]
+        ),
     ])
     @MainActor
     func mergeTopics(embeddings: [[Float]], hierarchy: [Node], expected: [Node]) async throws {
