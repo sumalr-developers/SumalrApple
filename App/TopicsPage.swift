@@ -121,7 +121,7 @@ struct TopicsPage: View {
                     .background(RoundedRectangle(cornerRadius: 12).foregroundStyle(.background.secondary))
             }
 
-            if let pendingModifications {
+            if let pendingModifications, !pendingModifications.isEmpty {
                 VStack(alignment: .leading, spacing: 12) {
                     HStack {
                         Text("Updates")

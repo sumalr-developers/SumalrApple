@@ -284,6 +284,11 @@ func getAssociationModifications<W: Wrapping>(from match: MatchResult<W>, target
             }
         }
     }
+#if DEBUG
+    if !results.isEmpty {
+        print("got \(results.count) assoication mods")
+    }
+#endif
 
     return results
 }
@@ -379,7 +384,7 @@ final class Node: @unchecked Sendable {
 
     /// leaves are **topic** kind with no other topic children
     var leaves: [Node] {
-        if let children {
+        if case let .topic(children) = kind {
             let topics = children.filter {
                 switch $0.kind {
                 case .topic:
@@ -391,13 +396,7 @@ final class Node: @unchecked Sendable {
             return if topics.isEmpty {
                 [self]
             } else {
-                topics.flatMap {
-                    if case .topic = $0.kind {
-                        $0.leaves
-                    } else {
-                        fatalError()
-                    }
-                }
+                topics.flatMap { $0.leaves }
             }
         } else {
             return []
