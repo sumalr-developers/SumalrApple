@@ -289,6 +289,7 @@ fileprivate struct CompletedView: View {
                         try? await Task.sleep(for: .seconds(10))
                         dismiss(.ok)
                     }
+                    .foregroundStyle(.foreground)
             }
             .tint(.clear)
             .padding()
